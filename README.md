@@ -137,6 +137,18 @@ exact bytes in the graph history. Use a new ID and a `supersedes` IRI for a
 and `fact`. Each source and ID must match `[A-Za-z0-9._-]{1,96}`. Use at most
 32 distinct evidence IRIs in the optional `dependsOn` array.
 
+Optionally include one to four signed links in `relations`. Each object has
+exactly two fields. Use a distinct `predicate` for each link and scope the
+`object` to the event source. For a source named `lab`, a synthetic example is
+
+```json
+[{"predicate":"urn:aingle:relation:v1:paidBy","object":"urn:aingle:entity:v1:lab:Account:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]
+```
+
+The role and entity type must match `[A-Za-z][A-Za-z0-9_]{0,47}`. Supply an
+opaque 64-character lowercase hexadecimal identifier. The SDK signs the
+provided value verbatim. Keep raw business identifiers outside the event.
+
 ```go
 package producer
 

@@ -186,3 +186,55 @@ func TestInvalidReceipts(t *testing.T) {
 		}
 	}
 }
+
+func TestSignedRelations(t *testing.T) {
+	v := sample(t)
+	seed := make([]byte, 32)
+	for i := range seed {
+		seed[i] = byte(i)
+	}
+	key := ed25519.NewKeyFromSeed(seed)
+	link := `{"predicate":"urn:aingle:relation:v1:paidBy","object":"urn:aingle:entity:v1:lab:Account:` + strings.Repeat("a", 64) + `"}`
+	body := func(links string) []byte {
+		return []byte(v.Raw[:len(v.Raw)-1] + `,"relations":` + links + `}`)
+	}
+	one := "[" + link + "]"
+	raw := body(one)
+	event, err := connect.Sign(raw, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same UTF-8 bytes and test seed as the Python and JavaScript producers.
+	if event.Signature() != "47692b0b6bfcd49f456af54be9b9567f44bb565522de4415ee6829a19da9e9b7e01ca1aa766caab2b7b4a75dd96408d10e438da979a456f9c22feba695afdb0d" || event.Subject() != v.Subject {
+		t.Fatal("cross-language relationship vector mismatch")
+	}
+	if _, err := connect.Verify(raw, event.Signature(), key.Public().(ed25519.PublicKey)); err != nil {
+		t.Fatal(err)
+	}
+	var links []string
+	for i := 0; i < 5; i++ {
+		links = append(links, strings.Replace(link, "paidBy", fmt.Sprintf("paidBy%d", i), 1))
+	}
+	if _, err := connect.Sign(body("["+strings.Join(links[:4], ",")+"]"), key); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		"null", "[]", "{}", "[null]", "[1]", `[{"predicate":"x"}]`,
+		"[" + strings.Join(links, ",") + "]",
+		"[" + link + "," + strings.Replace(link, "Account", "Customer", 1) + "]",
+		strings.Replace(one, `"predicate":`, `"predicate":"x","predicate":`, 1),
+		strings.Replace(one, `"object":`, `"\u006fbject":"x","object":`, 1),
+		strings.Replace(one, `"object":`, `"field":"private","object":`, 1),
+		strings.Replace(one, "lab:Account", "other:Account", 1),
+		strings.Replace(one, "Account", "_x", 1),
+		strings.Replace(one, "paidBy", strings.Repeat("x", 49), 1),
+		strings.Replace(one, "paidBy", "0x", 1),
+		strings.Replace(one, "relation", "decision", 1),
+		strings.Replace(one, "aaaa", "aaaA", 1),
+		strings.Replace(one, "aaaa", "aaa", 1),
+	} {
+		if _, err := connect.Sign(body(bad), key); !errors.Is(err, connect.ErrEvent) {
+			t.Errorf("accepted invalid relations %s", bad)
+		}
+	}
+}

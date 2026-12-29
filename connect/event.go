@@ -22,6 +22,8 @@ const domain = "aingle-connect-v1\n"
 var (
 	// ErrEvent indicates a malformed event or invalid signing material.
 	ErrEvent  = errors.New("connect: invalid event, key or signature")
+	predicate = regexp.MustCompile(`^urn:aingle:relation:v1:[A-Za-z][A-Za-z0-9_]{0,47}$`)
+	entity    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,47}:[0-9a-f]{64}$`)
 	name      = regexp.MustCompile(`^[A-Za-z0-9._-]{1,96}$`)
 	iri       = regexp.MustCompile(`^(https?://|urn:)[^<>"{}|\\^\x00-\x20]+$`)
 	timestamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
@@ -95,7 +97,7 @@ func parse(raw []byte) (*Event, error) {
 			if _, ok := v.(string); !ok {
 				return nil, ErrEvent
 			}
-		case "dependsOn":
+		case "dependsOn", "relations":
 		default:
 			return nil, ErrEvent
 		}
@@ -127,6 +129,9 @@ func parse(raw []byte) (*Event, error) {
 	default:
 		return nil, ErrEvent
 	}
+	if links, present := fields["relations"]; present && !validRelations(links, source) {
+		return nil, ErrEvent
+	}
 	if deps, present := fields["dependsOn"]; present {
 		list, ok := deps.([]any)
 		if !ok || len(list) > 32 {
@@ -143,6 +148,29 @@ func parse(raw []byte) (*Event, error) {
 	}
 	sum := blake3.Sum256(raw)
 	return &Event{raw: bytes.Clone(raw), subject: subject, digest: hex.EncodeToString(sum[:])}, nil
+}
+
+func validRelations(value any, source string) bool {
+	links, ok := value.([]json.RawMessage)
+	if !ok || len(links) < 1 || len(links) > 4 {
+		return false
+	}
+	prefix := "urn:aingle:entity:v1:" + source + ":"
+	seen := make(map[string]bool)
+	for _, raw := range links {
+		link, ok := object(raw)
+		if !ok || len(link) != 2 {
+			return false
+		}
+		role, _ := link["predicate"].(string)
+		target, _ := link["object"].(string)
+		suffix, scoped := strings.CutPrefix(target, prefix)
+		if !predicate.MatchString(role) || seen[role] || !scoped || !entity.MatchString(suffix) {
+			return false
+		}
+		seen[role] = true
+	}
+	return true
 }
 
 func validIRI(v any) bool {
@@ -169,6 +197,16 @@ func object(raw []byte) (map[string]any, bool) {
 		}
 		if _, exists := fields[key]; exists {
 			return nil, false
+		}
+		// Keep each relation's original bytes so object can reject duplicate
+		// nested keys, including escaped aliases, before signing or verifying.
+		if key == "relations" {
+			var links []json.RawMessage
+			if d.Decode(&links) != nil {
+				return nil, false
+			}
+			fields[key] = links
+			continue
 		}
 		var value any
 		if d.Decode(&value) != nil {
