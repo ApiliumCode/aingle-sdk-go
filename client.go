@@ -190,7 +190,7 @@ func (c *Client) Recall(ctx context.Context, req RecallRequest) ([]RecallResult,
 	return out, nil
 }
 
-// Search performs a vector similarity search over stored memories.
+// Search performs a vector similarity search over long-term memories.
 func (c *Client) Search(ctx context.Context, req VectorSearchRequest) ([]RecallResult, error) {
 	var out []RecallResult
 	if err := c.do(ctx, http.MethodPost, "/api/v1/memory/search", req, &out); err != nil {
@@ -224,9 +224,54 @@ func (c *Client) CreateTriple(ctx context.Context, subject, predicate string, ob
 	return &out, nil
 }
 
+// CreateTriples submits one atomic batch to Cortex.
+func (c *Client) CreateTriples(ctx context.Context, triples []CreateTripleRequest) (*BatchInsertResponse, error) {
+	if triples == nil {
+		triples = []CreateTripleRequest{}
+	}
+	var out BatchInsertResponse
+	if err := c.do(ctx, http.MethodPost, "/api/v1/triples/batch", map[string]any{"triples": triples}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListTriples lists triples, optionally filtered by subject, predicate, object,
 // limit, and offset.
 func (c *Client) ListTriples(ctx context.Context, opts ListTriplesOptions) (*ListTriplesResponse, error) {
+	if opts.Object != "" {
+		literal := opts.Object
+		opts.Object = ""
+		return c.ListTriplesByObject(ctx, literal, opts)
+	}
+	return c.listTriples(ctx, opts, "")
+}
+
+// ListTriplesByObject matches an exact typed object, including false, zero
+// or an empty string. Leave opts.Object empty. Requires Cortex 0.15 or later.
+func (c *Client) ListTriplesByObject(ctx context.Context, object any, opts ListTriplesOptions) (*ListTriplesResponse, error) {
+	if opts.Object != "" {
+		return nil, fmt.Errorf("aingle: conflicting object filters")
+	}
+	switch node := object.(type) {
+	case string, bool, int, int8, int16, int32, int64, uint8, uint16, uint32, float32, float64, NodeRef:
+	case map[string]any:
+		name, ok := node["node"].(string)
+		if !ok || len(node) != 1 {
+			return nil, fmt.Errorf("aingle: invalid node filter")
+		}
+		object = NodeRef{Node: name}
+	default:
+		return nil, fmt.Errorf("aingle: use a string, boolean, number or NodeRef for an object filter")
+	}
+	encoded, err := json.Marshal(object)
+	if err != nil {
+		return nil, fmt.Errorf("aingle: encode object filter: %w", err)
+	}
+	return c.listTriples(ctx, opts, string(encoded))
+}
+
+func (c *Client) listTriples(ctx context.Context, opts ListTriplesOptions, object string) (*ListTriplesResponse, error) {
 	q := url.Values{}
 	if opts.Subject != "" {
 		q.Set("subject", opts.Subject)
@@ -234,8 +279,8 @@ func (c *Client) ListTriples(ctx context.Context, opts ListTriplesOptions) (*Lis
 	if opts.Predicate != "" {
 		q.Set("predicate", opts.Predicate)
 	}
-	if opts.Object != "" {
-		q.Set("object", opts.Object)
+	if object != "" {
+		q.Set("object", object)
 	}
 	if opts.Limit != nil {
 		q.Set("limit", strconv.Itoa(*opts.Limit))
@@ -264,9 +309,26 @@ func (c *Client) DeleteTriple(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/api/v1/triples/"+url.PathEscape(id), nil, nil)
 }
 
+// Cortex displays names in angle brackets and expects bare names in patterns.
+func bareName(s string) string {
+	if len(s) > 2 && s[0] == '<' && s[len(s)-1] == '>' {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
 // Query matches triples against a pattern. Any of subject, predicate, or object
 // may be left zero to act as a wildcard.
 func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResponse, error) {
+	req.Subject, req.Predicate = bareName(req.Subject), bareName(req.Predicate)
+	switch node := req.Object.(type) {
+	case NodeRef:
+		req.Object = NodeRef{Node: bareName(node.Node)}
+	case map[string]any:
+		if name, ok := node["node"].(string); ok && len(node) == 1 {
+			req.Object = NodeRef{Node: bareName(name)}
+		}
+	}
 	var out QueryResponse
 	if err := c.do(ctx, http.MethodPost, "/api/v1/query", req, &out); err != nil {
 		return nil, err
@@ -278,7 +340,7 @@ func (c *Client) Query(ctx context.Context, req QueryRequest) (*QueryResponse, e
 func (c *Client) Subjects(ctx context.Context, opts SubjectsOptions) (*SubjectsResponse, error) {
 	q := url.Values{}
 	if opts.Predicate != "" {
-		q.Set("predicate", opts.Predicate)
+		q.Set("predicate", bareName(opts.Predicate))
 	}
 	if opts.Limit != nil {
 		q.Set("limit", strconv.Itoa(*opts.Limit))
@@ -294,7 +356,7 @@ func (c *Client) Subjects(ctx context.Context, opts SubjectsOptions) (*SubjectsR
 func (c *Client) Predicates(ctx context.Context, opts PredicatesOptions) (*PredicatesResponse, error) {
 	q := url.Values{}
 	if opts.Subject != "" {
-		q.Set("subject", opts.Subject)
+		q.Set("subject", bareName(opts.Subject))
 	}
 	if opts.Limit != nil {
 		q.Set("limit", strconv.Itoa(*opts.Limit))

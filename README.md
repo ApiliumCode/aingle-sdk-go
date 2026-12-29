@@ -4,14 +4,24 @@ Go SDK for [AIngle](https://apilium.com), the verifiable memory cortex for AI ag
 
 AIngle Cortex gives an agent durable memory and a semantic graph over plain HTTP.
 You can remember facts, recall them by text or tags, run vector similarity search,
-and store subject-predicate-object triples that you can query by pattern. The SDK
-uses only the Go standard library.
+and store subject-predicate-object triples that you can query by pattern.
+The REST client uses the Go standard library. The optional `connect` package
+uses BLAKE3 to check delivery receipts from a local AIngle Connect webhook.
 
 ## Installation
 
+This checkout contains **0.15.0-dev** for Go 1.21 or newer. To try it from
+another Go module, replace the module path with the absolute path to this
+checkout, import the packages you use and run the following commands.
+
 ```bash
-go get github.com/ApiliumCode/aingle-sdk-go
+go mod edit -replace=github.com/ApiliumCode/aingle-sdk-go=/path/to/aingle-sdk-go
+go mod tidy
+go build ./...
 ```
+
+For a published revision use `go get github.com/ApiliumCode/aingle-sdk-go@latest`.
+The development API may be newer than that revision.
 
 ## Quick Start
 
@@ -93,6 +103,78 @@ for _, t := range res.Matches {
 On output, a triple's `Object` decodes into `interface{}`. A node reference
 decodes into a `map[string]any` with a `node` key.
 
+Use Cortex 0.15 or newer for exact list filters. Older servers can ignore the
+object filter. The examples below distinguish text, numbers and nodes.
+
+```go
+opts := aingle.ListTriplesOptions{Subject: "urn:alice"}
+// A string in Object always selects literal text, even when it looks like JSON.
+text, err := client.ListTriples(ctx, aingle.ListTriplesOptions{Object: "42"})
+number, err := client.ListTriplesByObject(ctx, 42, opts)
+node, err := client.ListTriplesByObject(ctx, aingle.NodeRef{Node: "urn:bob"}, opts)
+```
+
+An empty `ListTriplesOptions.Object` leaves the filter unset. Pass `""` to
+`ListTriplesByObject` to match an empty literal. Subject, predicate and node
+filters accept the angle-bracketed names returned by Cortex.
+
+## Send a signed event to Connect
+
+Enable the local Connect webhook in an editable Studio 0.15 project. Pin the
+producer's Ed25519 public key under its source name in the operator's
+`sources` map. Use the 32-byte public key encoded as lowercase hex. The
+producer keeps the private key. The Studio service has its own linked identity.
+
+An event is a UTF-8 JSON object of at most 16 KiB. For example,
+
+```json
+{"source":"lab","id":"d1","kind":"decision","agent":"urn:agent:lab","occurredAt":"2026-12-29T10:00:00Z","summary":"Review approved","dependsOn":["urn:evidence:abc"]}
+```
+
+Keep personal data and secrets out of the signed body. Studio retains the
+exact bytes in the graph history. Use a new ID and a `supersedes` IRI for a
+`correction`. Other supported kinds are `memory`, `decision`, `action`, `outcome`
+and `fact`. Each source and ID must match `[A-Za-z0-9._-]{1,96}`. Use at most
+32 distinct evidence IRIs in the optional `dependsOn` array.
+
+```go
+package producer
+
+import (
+    "context"
+    "crypto/ed25519"
+
+    "github.com/ApiliumCode/aingle-sdk-go/connect"
+)
+
+func deliver(ctx context.Context, raw []byte, key ed25519.PrivateKey) (*connect.Receipt, error) {
+    client, err := connect.NewClient("http://127.0.0.1:48189")
+    if err != nil {
+        return nil, err
+    }
+    event, err := connect.Sign(raw, key)
+    if err != nil {
+        return nil, err
+    }
+    return client.Send(ctx, event)
+}
+```
+
+The client sends one POST to `/v1/events`, with no proxy, redirects or
+automatic retries. It signs `aingle-connect-v1\n` followed by the unmodified
+body. If a timeout leaves delivery uncertain, retry `client.Send(ctx, event)`
+with a fresh context and the same event. After a restart, restore the event
+with `connect.Verify(raw, signature, pinnedPublicKey)`. You can obtain the
+original body and lowercase hex signature from `event.Bytes()` and
+`event.Signature()`. Protect those values as you would the original data.
+
+The client checks the subject, BLAKE3-256 body digest, action hash format and
+duplicate flag against the HTTP response. A first delivery returns 201 and a
+replay returns 200 with `Duplicate` set. A 409 `collision` indicates a reused
+ID with different content. Inspect `*connect.HTTPError` for service errors and
+`connect.ErrReceipt` for inconsistent successful responses. A delivery receipt
+alone does not verify the Studio action signature or its inclusion in history.
+
 ## Error handling
 
 Non-2xx responses return a typed `*AIngleError` carrying the HTTP status and a
@@ -114,16 +196,30 @@ if errors.As(err, &apiErr) {
 | `Stats(ctx)` | Graph and server statistics |
 | `Remember(ctx, req)` | Store a memory entry, returns its id |
 | `Recall(ctx, req)` | Retrieve memories by text, tags, or type |
-| `Search(ctx, req)` | Vector similarity search over memories |
+| `Search(ctx, req)` | Vector search over long-term memory. Newly remembered entries can remain in short-term memory. |
 | `MemoryStats(ctx)` | Short and long term memory statistics |
 | `Forget(ctx, id)` | Delete a memory entry |
 | `CreateTriple(ctx, subject, predicate, object)` | Insert a triple |
+| `CreateTriples(ctx, triples)` | Insert an atomic batch of `CreateTripleRequest` values |
 | `ListTriples(ctx, opts)` | List triples with optional filters |
+| `ListTriplesByObject(ctx, object, opts)` | List by typed object and optional name and page filters |
 | `GetTriple(ctx, id)` | Fetch a triple by id |
 | `DeleteTriple(ctx, id)` | Delete a triple by id |
 | `Query(ctx, req)` | Match triples against a pattern |
 | `Subjects(ctx, opts)` | List distinct subjects |
 | `Predicates(ctx, opts)` | List distinct predicates |
+
+## Verification
+
+```bash
+go test ./...
+go vet ./...
+AINGLE_CORTEX_BIN=/path/to/aingle-cortex go test -count=1 -run TestCortex -v .
+```
+
+The integration test starts a temporary in-memory Cortex node on loopback.
+The Connect tests run with local test servers and a shared public signature
+vector in `connect/testdata/connect-vector.json`.
 
 ## License
 
