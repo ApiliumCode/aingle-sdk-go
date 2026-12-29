@@ -3,7 +3,7 @@ package aingle
 import "fmt"
 
 // Version is the SDK version.
-const Version = "0.2.0"
+const Version = "0.15.0"
 
 // AIngleError is a typed error returned when the AIngle Cortex API responds with
 // a non-2xx status. It carries the HTTP status code and a human-readable message.
@@ -136,7 +136,16 @@ type CreateTripleRequest struct {
 	Object    interface{} `json:"object"`
 }
 
+// BatchInsertResponse reports which triples Cortex processed in a batch.
+type BatchInsertResponse struct {
+	Inserted   []Triple `json:"inserted"`
+	Total      int64    `json:"total"`
+	Duplicates int64    `json:"duplicates"`
+}
+
 // ListTriplesOptions holds the optional filters for listing triples.
+// Object is always literal text. The empty string omits the filter.
+// Use ListTriplesByObject for a node, number, boolean or empty literal.
 type ListTriplesOptions struct {
 	Subject   string
 	Predicate string
