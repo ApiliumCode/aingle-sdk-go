@@ -138,8 +138,8 @@ and `fact`. Each source and ID must match `[A-Za-z0-9._-]{1,96}`. Use at most
 32 distinct evidence IRIs in the optional `dependsOn` array.
 
 Optionally include one to four signed links in `relations`. Each object has
-exactly two fields. Use a distinct `predicate` for each link and scope the
-`object` to the event source. For a source named `lab`, a synthetic example is
+exactly two fields. Use a distinct `predicate` for each link. A local
+`object` must match the event source, as in this example for `lab`.
 
 ```json
 [{"predicate":"urn:aingle:relation:v1:paidBy","object":"urn:aingle:entity:v1:lab:Account:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]
@@ -148,6 +148,12 @@ exactly two fields. Use a distinct `predicate` for each link and scope the
 The role and entity type must match `[A-Za-z][A-Za-z0-9_]{0,47}`. Supply an
 opaque 64-character lowercase hexadecimal identifier. The SDK signs the
 provided value verbatim. Keep raw business identifiers outside the event.
+
+A Studio observer with an approved cross-source mapping can also emit
+`urn:aingle:shared:v1:<scope>:<Entity>:<digest>`. The scope and digest each
+contain 64 lowercase hexadecimal characters. The SDK checks the format and
+signs the link as supplied. Studio controls approval. Keep the correlation
+secret out of the event.
 
 ```go
 package producer

@@ -24,6 +24,7 @@ var (
 	ErrEvent  = errors.New("connect: invalid event, key or signature")
 	predicate = regexp.MustCompile(`^urn:aingle:relation:v1:[A-Za-z][A-Za-z0-9_]{0,47}$`)
 	entity    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,47}:[0-9a-f]{64}$`)
+	shared    = regexp.MustCompile(`^urn:aingle:shared:v1:[0-9a-f]{64}:[A-Za-z][A-Za-z0-9_]{0,47}:[0-9a-f]{64}$`)
 	name      = regexp.MustCompile(`^[A-Za-z0-9._-]{1,96}$`)
 	iri       = regexp.MustCompile(`^(https?://|urn:)[^<>"{}|\\^\x00-\x20]+$`)
 	timestamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
@@ -165,7 +166,8 @@ func validRelations(value any, source string) bool {
 		role, _ := link["predicate"].(string)
 		target, _ := link["object"].(string)
 		suffix, scoped := strings.CutPrefix(target, prefix)
-		if !predicate.MatchString(role) || seen[role] || !scoped || !entity.MatchString(suffix) {
+		validTarget := (scoped && entity.MatchString(suffix)) || shared.MatchString(target)
+		if !predicate.MatchString(role) || seen[role] || !validTarget {
 			return false
 		}
 		seen[role] = true

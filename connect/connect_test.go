@@ -199,6 +199,17 @@ func TestSignedRelations(t *testing.T) {
 		return []byte(v.Raw[:len(v.Raw)-1] + `,"relations":` + links + `}`)
 	}
 	one := "[" + link + "]"
+	shared := strings.Replace(one, "entity:v1:lab", "shared:v1:"+strings.Repeat("b", 64), 1)
+	signed, err := connect.Sign(body(shared), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signed.Signature() != "d5ef0c44efa3f6aa9ef240f3374e46094eb97116855778d1a89cd61d005a48b1745b6f2c403cfa4325b8ce5aa0fd4d69ff8cb6f35fc4e5501bdc59c7e0b9ac0c" {
+		t.Fatal("cross-language shared relationship vector mismatch")
+	}
+	if _, err := connect.Verify(body(shared), signed.Signature(), key.Public().(ed25519.PublicKey)); err != nil {
+		t.Fatal(err)
+	}
 	raw := body(one)
 	event, err := connect.Sign(raw, key)
 	if err != nil {
@@ -232,6 +243,12 @@ func TestSignedRelations(t *testing.T) {
 		strings.Replace(one, "relation", "decision", 1),
 		strings.Replace(one, "aaaa", "aaaA", 1),
 		strings.Replace(one, "aaaa", "aaa", 1),
+		strings.Replace(shared, "bb", "b", 1),
+		strings.Replace(shared, "bb", "Bb", 1),
+		strings.Replace(shared, "Account", "_Account", 1),
+		strings.Replace(shared, "aaaa", "aaaA", 1),
+		strings.Replace(shared, "shared", "entity", 1),
+		strings.Replace(shared, "shared:v1", "shared:v2", 1),
 	} {
 		if _, err := connect.Sign(body(bad), key); !errors.Is(err, connect.ErrEvent) {
 			t.Errorf("accepted invalid relations %s", bad)
