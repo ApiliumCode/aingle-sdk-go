@@ -1,6 +1,6 @@
 # AIngle SDK for Go
 
-Go SDK for [AIngle](https://apilium.com), the verifiable memory cortex for AI agents.
+Go SDK for [AIngle](https://aingle.studio), with signed ingestion and revision-scoped history.
 
 AIngle Cortex gives an agent durable memory and a semantic graph over plain HTTP.
 You can remember facts, recall them by text or tags, run vector similarity search,
@@ -10,18 +10,11 @@ uses BLAKE3 to check delivery receipts from a local AIngle Connect webhook.
 
 ## Installation
 
-This checkout contains **0.15.0-dev** for Go 1.21 or newer. To try it from
-another Go module, replace the module path with the absolute path to this
-checkout, import the packages you use and run the following commands.
+Install version 0.15.0 from your application module with Go 1.21 or newer.
 
 ```bash
-go mod edit -replace=github.com/ApiliumCode/aingle-sdk-go=/path/to/aingle-sdk-go
-go mod tidy
-go build ./...
+go get github.com/ApiliumCode/aingle-sdk-go@v0.15.0
 ```
-
-For a published revision use `go get github.com/ApiliumCode/aingle-sdk-go@latest`.
-The development API may be newer than that revision.
 
 ## Quick Start
 

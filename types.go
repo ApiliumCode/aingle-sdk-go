@@ -3,7 +3,7 @@ package aingle
 import "fmt"
 
 // Version is the SDK version.
-const Version = "0.15.0-dev"
+const Version = "0.15.0"
 
 // AIngleError is a typed error returned when the AIngle Cortex API responds with
 // a non-2xx status. It carries the HTTP status code and a human-readable message.
