@@ -36,10 +36,12 @@ jobs:
           import (
               aingle "github.com/ApiliumCode/aingle-sdk-go"
               "github.com/ApiliumCode/aingle-sdk-go/connect"
+              "github.com/ApiliumCode/aingle-sdk-go/history"
           )
           func main() {
               _ = aingle.NewClient()
               _, _ = connect.NewClient("http://127.0.0.1:48189")
+              _ = history.Options{}
           }
           EOF
           go mod tidy

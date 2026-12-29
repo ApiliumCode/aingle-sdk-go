@@ -9,11 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/ApiliumCode/aingle-sdk-go/internal/wire"
 	"github.com/zeebo/blake3"
 )
 
@@ -153,7 +153,7 @@ func validIRI(v any) bool {
 // Both wire formats require unique, case-sensitive top-level keys.
 // json.Unmarshal into a struct would silently accept duplicates and aliases.
 func object(raw []byte) (map[string]any, bool) {
-	if !json.Valid(raw) || !utf8.Valid(raw) || !pairedEscapes(raw) {
+	if !wire.ValidJSON(raw) {
 		return nil, false
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -177,32 +177,4 @@ func object(raw []byte) (map[string]any, bool) {
 		fields[key] = value
 	}
 	return fields, true
-}
-
-// encoding/json replaces unpaired UTF-16 surrogate escapes with U+FFFD.
-// Reject those before decoding, as the Connect service does. Input is valid JSON.
-func pairedEscapes(b []byte) bool {
-	for i := 0; i < len(b); i++ {
-		if b[i] != '\\' {
-			continue
-		}
-		i++
-		if b[i] != 'u' {
-			continue
-		}
-		unit, _ := strconv.ParseUint(string(b[i+1:i+5]), 16, 16)
-		i += 4
-		if unit < 0xd800 || unit > 0xdfff {
-			continue
-		}
-		if unit >= 0xdc00 || i+6 >= len(b) || b[i+1] != '\\' || b[i+2] != 'u' {
-			return false
-		}
-		next, _ := strconv.ParseUint(string(b[i+3:i+7]), 16, 16)
-		if next < 0xdc00 || next > 0xdfff {
-			return false
-		}
-		i += 6
-	}
-	return true
 }

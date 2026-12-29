@@ -175,6 +175,59 @@ ID with different content. Inspect `*connect.HTTPError` for service errors and
 `connect.ErrReceipt` for inconsistent successful responses. A delivery receipt
 alone does not verify the Studio action signature or its inclusion in history.
 
+## Read a historical revision
+
+The `history` package uses Studio's opt-in read-only History v1 service.
+Obtain a reader grant from the project operator and keep it outside source
+control. Its `endpoint`, `signer`, `keyId` and `secret` fields are the four
+arguments to `history.NewClient`. The endpoint must be a literal origin such
+as `http://127.0.0.1:48190`, without a trailing slash. Check the project
+signer through an independent trusted channel before using a new grant.
+
+```go
+package reader
+
+import (
+    "context"
+
+    "github.com/ApiliumCode/aingle-sdk-go/history"
+)
+
+func inspect(ctx context.Context, endpoint, signer, keyID, secret, evidence, target string) (*history.Impact, error) {
+    client, err := history.NewClient(endpoint, signer, keyID, secret)
+    if err != nil {
+        return nil, err
+    }
+    head, err := client.Head(ctx)
+    if err != nil {
+        return nil, err
+    }
+    return client.Impact(ctx, evidence, history.Options{
+        Base: head.Base, Target: target, Limit: 32, Depth: 4,
+    })
+}
+```
+
+`Base` pins the current head. `Target` selects the revision to inspect. Set
+both to `head.Base` for the latest view. A 409 can indicate a concurrent
+change. Read the head again before deciding whether to repeat the query.
+Use `client.Memory(ctx, agentIRI, history.Options{Base: head.Base, Target: target})`
+for agent or event records. Limit defaults to 32 and accepts 1–128. Depth is
+for impact only, defaults to 4 and accepts 1–8.
+
+Check `Missing` and `Truncated` before drawing conclusions. A decision's
+`Path` is an ordered list of IDs from `Rows`. Each edge points back to its
+predecessor through `dependsOn`. The client checks the path, revision, project,
+subject and bounds. It verifies the response HMAC against a fresh authenticated
+request before parsing the JSON. This authenticates the local service. The
+optional `VerifiedProducer` field reports Studio's check of a producer signature.
+Raw events and producer proofs are outside this projection.
+
+Handle `*history.HTTPError` by status. A revoked reader can receive 401, a
+missing scope 403 and a busy service 429. Errors omit remote response bodies.
+The client uses no cookies, proxies or redirects. Requests are capped at 8 KiB,
+responses at 4 MiB and each call at 30 seconds or the shorter context deadline.
+
 ## Error handling
 
 Non-2xx responses return a typed `*AIngleError` carrying the HTTP status and a
