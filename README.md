@@ -1,3 +1,5 @@
+<img src="brand/aingle-mark.svg" width="56" height="56" alt="AIngle">
+
 # AIngle SDK for Go
 
 Go SDK for [AIngle](https://aingle.studio), with signed ingestion and revision-scoped history.
